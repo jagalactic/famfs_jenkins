@@ -25,7 +25,8 @@
 // Dispatched by scripts/famfs-regression-watch.sh (systemd timer on thing1):
 // Miklos' fuse-update-7.4 tag until it is merged, then Linus' master nightly
 // until the first v7.4 tag, then every release/rc/stable tag >= 7.4 plus master
-// as the idle heartbeat. No Jenkins trigger of its own.
+// as the idle heartbeat; and, every night on top of that, Miklos' fuse
+// for-next branch. No Jenkins trigger of its own.
 //
 // Call with the entrypoint already inside node('run_qemu') and this repo
 // checked out in the workspace:
@@ -51,10 +52,10 @@ def call(Map args) {
     List paramDefs = [
         string(name: 'KERNEL_REPO',
                defaultValue: dflt.KERNEL_REPO,
-               description: 'Kernel git repo. Default: Linus\' tree (so KERNEL_REF=master is mainline). Use the stable tree https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git for vX.Y.Z tags, Miklos\' tree https://git.kernel.org/pub/scm/linux/kernel/git/mszeredi/fuse.git for a fuse-update-* tag.'),
+               description: 'Kernel git repo. Default: Linus\' tree (so KERNEL_REF=master is mainline). Use the stable tree https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git for vX.Y.Z tags, Miklos\' tree https://git.kernel.org/pub/scm/linux/kernel/git/mszeredi/fuse.git for his for-next branch or a fuse-update-* tag.'),
         string(name: 'KERNEL_REF',
                defaultValue: dflt.KERNEL_REF,
-               description: 'Kernel ref to test: tag (v7.4 / v7.4.2 / v7.5-rc1 / fuse-update-7.4), branch (master), or sha.'),
+               description: 'Kernel ref to test: tag (v7.4 / v7.4.2 / v7.5-rc1 / fuse-update-7.4), branch (master, for-next), or sha.'),
         string(name: 'FAMFS_REPO',
                defaultValue: dflt.FAMFS_REPO,
                description: 'famfs git repo (the thing1 mirror that smoke_local tests, or a url).'),

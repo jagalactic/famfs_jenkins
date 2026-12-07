@@ -24,6 +24,11 @@
 #               new famfs release                        -> (newest kernel release) x (SET)
 #               nothing new                              -> (kernel master) x (SET)  [heartbeat]
 #
+# Independently of the phase, Miklos' fuse for-next branch (NEXT_REPO @
+# NEXT_REF: the fuse changes queued for the next merge window) is tested
+# nightly as well, so a fuse-side change that breaks famfs is seen before it
+# reaches Linus. Non-tag kernel -> quiet [tip] mail on failure.
+#
 # The merge check needs commits, not just ls-remote: it fetches the PR ref into
 # the local kernel mirror's FETCH_HEAD (objects only, no ref -> nothing for the
 # mirror's --prune refresh to fight with) and asks merge-base --is-ancestor
@@ -41,6 +46,8 @@ KERNEL_BRANCH="${KERNEL_BRANCH:-master}"  # mainline tip, taken from MAINLINE_RE
 MAINLINE_REPO="${MAINLINE_REPO:-https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git}"  # Linus' tree: the merge check + master/heartbeat builds (linux-stable's master lags it)
 PREMERGE_REPO="${PREMERGE_REPO:-https://git.kernel.org/pub/scm/linux/kernel/git/mszeredi/fuse.git}"
 PREMERGE_REF="${PREMERGE_REF:-fuse-update-7.4}"   # Miklos' pull-request tag (or branch) carrying famfs until merged
+NEXT_REPO="${NEXT_REPO:-$PREMERGE_REPO}"          # Miklos' fuse tree
+NEXT_REF="${NEXT_REF:-for-next}"                  # his for-next branch (next merge window's fuse changes), tested nightly
 FAMFS_REPO="${FAMFS_REPO:-file:///home/jenkins/git/famfs.git}"  # watched AND built (thing1 mirror; what smoke_local tests)
 FAMFS_BRANCH="${FAMFS_BRANCH:-master}"
 FAMFS_MIN="${FAMFS_MIN:-}"            # only famfs releases vX.Y >= this (e.g. 1.0); EMPTY = no releases yet (master only)
@@ -50,6 +57,7 @@ MIRROR="${MIRROR:-/home/jenkins/git/linux-mirror.git}"  # local bare kernel mirr
 WATCH_KERNEL_TAGS="${WATCH_KERNEL_TAGS:-1}"   # tags phase: dispatch on new kernel release/rc/stable tags
 WATCH_FAMFS_TAGS="${WATCH_FAMFS_TAGS:-1}"     # dispatch on new famfs releases
 HEARTBEAT="${HEARTBEAT:-1}"                   # nightly tip build when nothing else was dispatched
+WATCH_NEXT="${WATCH_NEXT:-1}"                 # nightly NEXT_REPO@NEXT_REF (fuse for-next) x famfs set, on top of the above
 # ============================================================================
 
 # Which repo the *worker* should clone for the public kernel (what is handed to
@@ -157,12 +165,13 @@ trigger() {  # $1=KERNEL_REPO  $2=KERNEL_REF  $3=FAMFS_REFS (space-separated fam
 }
 
 # ---- gather current state ----
-log "polling $KERNEL_REPO (kernels >= v$KERNEL_MIN), $MAINLINE_REPO @ $KERNEL_BRANCH, $PREMERGE_REPO @ $PREMERGE_REF, $FAMFS_REPO (famfs >= v${FAMFS_MIN:-none})"
+log "polling $KERNEL_REPO (kernels >= v$KERNEL_MIN), $MAINLINE_REPO @ $KERNEL_BRANCH, $PREMERGE_REPO @ $PREMERGE_REF, $NEXT_REPO @ $NEXT_REF, $FAMFS_REPO (famfs >= v${FAMFS_MIN:-none})"
 cur_ktags="$(kernel_tags)"
 cur_ftags="$(famfs_tags)";  F_set="$(famfs_set)"
 cur_ksha="$(branch_sha "$MAINLINE_REPO" "$KERNEL_BRANCH")"
 cur_fsha="$(branch_sha "$FAMFS_REPO"  "$FAMFS_BRANCH")"
 cur_psha="$(any_sha "$PREMERGE_REPO" "$PREMERGE_REF")"
+cur_nsha="$(branch_sha "$NEXT_REPO" "$NEXT_REF")"
 [[ -n "$cur_ksha" ]] || { echo "ERROR: cannot resolve $MAINLINE_REPO $KERNEL_BRANCH" >&2; exit 2; }
 [[ -n "$cur_fsha" ]] || { echo "ERROR: cannot resolve $FAMFS_REPO $FAMFS_BRANCH" >&2; exit 2; }
 
@@ -211,6 +220,19 @@ if (( HEARTBEAT )) && (( dispatched == 0 )); then
     trigger "$tip_repo" "$tip_ref" "$F_set" && dispatched=$((dispatched+1))
 fi
 
+# fuse for-next: nightly, regardless of what the phase dispatched above (a tag
+# build does not stand in for it). Skipped, with a warning, if the branch is
+# gone, so a renamed branch is noticed in the journal rather than failing
+# every run.
+if (( WATCH_NEXT )); then
+    if [[ -n "$cur_nsha" ]]; then
+        log "nightly: $NEXT_REF ($NEXT_REPO, ${cur_nsha:0:12}) x set"
+        trigger "$NEXT_REPO" "$NEXT_REF" "$F_set" && dispatched=$((dispatched+1))
+    else
+        log "WARN: $NEXT_REPO has no branch $NEXT_REF; skipping the for-next build"
+    fi
+fi
+
 # ---- persist state (skip in dry-run) ----
 if (( DRY_RUN )); then
     log "dry-run: would dispatch $dispatched run(s); state unchanged"
@@ -220,6 +242,7 @@ else
     printf '%s'  "$cur_ksha"   > "$STATE_DIR/kernel_sha"
     printf '%s'  "$cur_fsha"   > "$STATE_DIR/famfs_sha"
     printf '%s'  "$cur_psha"   > "$STATE_DIR/premerge_sha"
+    printf '%s'  "$cur_nsha"   > "$STATE_DIR/next_sha"
     printf '%s'  "$phase"      > "$STATE_DIR/phase"
     log "dispatched $dispatched run(s); state updated in $STATE_DIR"
 fi

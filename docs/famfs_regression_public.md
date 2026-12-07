@@ -25,6 +25,13 @@ phases, and the watcher picks the phase automatically:
 | `master`   | Linus' master (`torvalds/linux.git`), nightly | merged, but no `v7.4*` tag yet |
 | `tags`     | every new `vX.Y`, `vX.Y-rcN`, `vX.Y.Z` tag with X.Y >= `KERNEL_MIN` (7.4); master as the idle heartbeat | from `v7.4-rc1` on |
 
+On top of whatever the phase dispatches, **Miklos' fuse `for-next` branch**
+(`mszeredi/fuse.git`, the fuse changes queued for the next merge window) is
+built and tested **every night** (`WATCH_NEXT=1`, `NEXT_REPO`/`NEXT_REF`), so a
+fuse-side change that breaks famfs is caught before it reaches Linus. It shows
+up as `k:for-next [...]`; being a non-tag kernel, a failure there sends the
+quiet `[tip]` mail.
+
 Public kernels carry famfs **only in fuse mode** (no `fs/famfs` v1 module), so
 the autorun runs `run_smoke.sh --fuse` + `ctest` and skips `--nofuse` by design.
 A kernel with no famfs fuse ABI at all (no `fuse_backing_is_dax` /
@@ -138,6 +145,7 @@ premerge/master phase:  nightly       -> (phase's tip kernel) x (famfs SET)
 tags phase: new kernel tag             -> (that kernel)        x (famfs SET)
             nothing new (heartbeat)    -> (kernel master)      x (famfs SET)
 any phase:  new famfs release          -> (newest kernel release, else the tip) x (SET incl. the release)
+every run:  fuse for-next               -> (mszeredi/fuse.git@for-next) x (famfs SET)   [WATCH_NEXT]
 ```
 
 The **merge check** needs commits: Linus' master (`MAINLINE_REPO`) and then

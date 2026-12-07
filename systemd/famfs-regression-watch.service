@@ -1,8 +1,8 @@
 [Unit]
 # Poll the public kernel repo, Miklos' fuse tree and the famfs repo, pick the
 # phase (premerge: Miklos' fuse-update-7.4 tag / master: mainline after the
-# merge / tags: v7.4+ release, rc and stable tags), and dispatch the
-# famfs_{dbg,rel}_regression_public Jenkins jobs. Idempotent: dedup state lives in
+# merge / tags: v7.4+ release, rc and stable tags), add Miklos' fuse for-next
+# branch every night, and dispatch the famfs_{dbg,rel}_regression_public jobs. Idempotent: dedup state lives in
 # ~jmg/.famfs-regression-watch; the first run baselines the tag lists (no tag
 # flood) but still sends the nightly tip build, so it is safe to run on a
 # timer. Paired with famfs-regression-watch.timer; not enabled directly.

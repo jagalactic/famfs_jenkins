@@ -110,7 +110,8 @@ the release build of famfs; one shared implementation,
 kernels**: `famfs-regression-watch.timer` (**04:30**) runs
 `scripts/famfs-regression-watch.sh`, which picks the kernel phase itself
 (Miklos' `fuse-update-7.4` tag until it is merged, then mainline master nightly,
-then every `v7.4+` tag) and dispatches both workers with a famfs set of `master`
+then every `v7.4+` tag, plus Miklos' fuse `for-next` branch every night) and
+dispatches both workers with a famfs set of `master`
 plus the last two releases once `FAMFS_MIN` is set. Install it the same way
 (`systemd/famfs-regression-watch.{service,timer}`); see
 [docs/famfs_regression_public.md](docs/famfs_regression_public.md).
