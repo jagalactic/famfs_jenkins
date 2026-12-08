@@ -217,14 +217,35 @@ Alternative to the cross gcc: `LLVM=1` (clang + lld + llvm tools, `dnf install
 lld llvm`); run_qemu honours it, but the fixture currently passes
 `CROSS_COMPILE=`, so the gcc route is the one wired up.
 
+### Status (2026-12-08)
+
+Steps 1-3 below are done on thing1: both jobs are registered and ran end to
+end (`#5` of each, ~21 min: cross kernel build, aarch64 rootfs, EDK II boot
+with ACPI, nfit_test devdax `/dev/dax1.0`, fuse ABI `extmap` detected). Their
+verdict is `k:master [master:BUILDFAIL]` (UNSTABLE), and it is a real famfs
+finding, not infrastructure: **famfs master does not build on aarch64** -
+`src/fcc-x86_64.c` is the only libfcc implementation and `#error`s on a
+non-x86 target (CMakeLists.txt carries a commented-out `fcc_arm64.c`). Until
+famfs grows an arm64 libfcc, every arm64 run will report BUILDFAIL (quiet
+`[tip]` mail on master/for-next). Step 4 (nightly dispatch) is deliberately
+not done yet; it is a one-line change when wanted.
+
+Things learned on the way, now handled in the run_qemu `arm64` branch and the
+worker: Fedora has no aarch64 `fio-engine-dev-dax`/`fio-engine-libpmem` (pmdk
+is x86-only; moved to an x86-only mkosi drop-in); mkosi's UKI and
+kernel-modules initrd for an arm64 defconfig kernel are ~480M / ~395M and
+overflow the 512M ESP (`Bootloader=none` + `KernelModulesInitrdExclude=.*`
+under `rq_guest_arch=`; the guest is direct-booted anyway); two jobs filling
+one cold package cache raced (per-job cache).
+
 ### Bringing them up
 
 1. Install the packages above on thing1.
 2. Register the jobs: `JOB=famfs_dbg_regression_public_arm64 JENKINS_USER=jmg
    scripts/create-job.sh` (and `famfs_rel_...`); `-n` first.
 3. Build each once by hand (plain build = Linus' master x famfs master). The
-   first build also creates the aarch64 rootfs (dnf through qemu-user: slow,
-   20-40 min; cached per executor afterwards) and the cross kernel tree.
+   first build also creates the aarch64 rootfs (dnf through qemu-user,
+   ~10 min; cached per executor afterwards) and the cross kernel tree.
 4. Add both to the watcher's `JOBS` (`Environment=JOBS=...` in
    `systemd/famfs-regression-watch.service`, `daemon-reload`) and uncomment
    them in `EXPECTED_JOBS` of `scripts/jenkins-watchdog`. From then on every
