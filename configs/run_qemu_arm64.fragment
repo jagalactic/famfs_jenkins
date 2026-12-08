@@ -1,0 +1,51 @@
+# run_qemu_arm64.fragment
+#
+# What the run_qemu guest needs from an ARBITRARY public kernel on arm64,
+# merged by run_qemu_fixture (configMake: 'defconfig') onto the kernel's own
+# 'make ARCH=arm64 defconfig', before configs/famfs_regression.fragment (the
+# nfit/dax/fuse set). The x86 jobs start from the saved Fedora-style
+# configs/famfs_qemu_ndctl.config instead; there is no equivalent for arm64, and
+# defconfig + these two fragments builds in a few minutes cross-compiled.
+#
+# The arm64 guest boots WITHOUT an initramfs (run_qemu cannot build one for a
+# foreign architecture on the x86 host), so everything on the path to the root
+# filesystem must be built in (=y), not a module: virtio-blk over virtio-pci,
+# GPT, and the root filesystem (mkosi's default for a Fedora image is btrfs;
+# ext4/xfs too, in case that default moves). The kernel is booted by the edk2
+# UEFI firmware (EFI stub), which is also where arm64 gets its ACPI tables from.
+
+# --- root path, no initramfs ---
+CONFIG_VIRTIO_PCI=y
+CONFIG_VIRTIO_BLK=y
+CONFIG_VIRTIO_NET=y
+CONFIG_EFI_PARTITION=y
+CONFIG_BTRFS_FS=y
+CONFIG_EXT4_FS=y
+CONFIG_XFS_FS=y
+CONFIG_VFAT_FS=y
+CONFIG_E1000=y
+CONFIG_EFI=y
+CONFIG_EFI_STUB=y
+CONFIG_SERIAL_AMBA_PL011=y
+CONFIG_SERIAL_AMBA_PL011_CONSOLE=y
+
+# --- persistent memory on arm64 ---
+# ARCH_HAS_PMEM_API (what ACPI_NFIT, nd_pmem and fs-dax depend on) is selected
+# by ARM64_PMEM (ARMv8.2 DC CVAP; QEMU's '-cpu max' has it). Not in defconfig.
+CONFIG_ARM64_PMEM=y
+CONFIG_ACPI=y
+CONFIG_ACPI_HOTPLUG_MEMORY=y
+CONFIG_MEMORY_HOTPLUG=y
+CONFIG_MEMORY_HOTREMOVE=y
+CONFIG_SPARSEMEM_VMEMMAP=y
+CONFIG_ZONE_DEVICE=y
+CONFIG_TRANSPARENT_HUGEPAGE=y
+CONFIG_HUGETLBFS=y
+CONFIG_NUMA=y
+
+# --- the guest's test tooling ---
+CONFIG_KALLSYMS=y
+CONFIG_IO_URING=y
+CONFIG_BLK_DEV_LOOP=y
+CONFIG_TMPFS_XATTR=y
+CONFIG_TMPFS_POSIX_ACL=y

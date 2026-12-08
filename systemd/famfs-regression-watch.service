@@ -21,6 +21,9 @@ WorkingDirectory=/home/jmg/w/famfs_jenkins
 # override here with Environment= lines if needed, e.g.:
 #   Environment=FAMFS_MIN=1.0
 #   Environment=PREMERGE_REF=for-next
+# To dispatch the arm64 variants as well (see docs/famfs_regression_public.md,
+# "arm64 variants", for the prerequisites on thing1):
+#   Environment="JOBS=famfs_dbg_regression_public famfs_rel_regression_public famfs_dbg_regression_public_arm64 famfs_rel_regression_public_arm64"
 ExecStart=/home/jmg/w/famfs_jenkins/scripts/famfs-regression-watch.sh
 # ls-remote + one small fetch into the mirror + a curl POST; allow for slow mirrors.
 TimeoutStartSec=600

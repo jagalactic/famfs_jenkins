@@ -77,6 +77,10 @@ EXPECTED_JOBS = {
     # dispatched by famfs-regression-watch.timer on thing1, no Jenkins trigger
     "famfs_dbg_regression_public": (48, False),
     "famfs_rel_regression_public": (48, False),
+    # the arm64 variants: uncomment once they are in the watcher's JOBS
+    # (systemd/famfs-regression-watch.service), or this alerts daily
+    # "famfs_dbg_regression_public_arm64": (48, False),
+    # "famfs_rel_regression_public_arm64": (48, False),
 }
 # local (thing1) units that must be healthy
 LOCAL_SERVICES = ["jenkins-agent.service"]

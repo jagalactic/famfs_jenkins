@@ -116,6 +116,14 @@ plus the last two releases once `FAMFS_MIN` is set. Install it the same way
 (`systemd/famfs-regression-watch.{service,timer}`); see
 [docs/famfs_regression_public.md](docs/famfs_regression_public.md).
 
+`famfs_dbg_regression_public_arm64` and `famfs_rel_regression_public_arm64` are
+the same two jobs on an **arm64 guest**: the kernel is cross-compiled
+(`ARCH=arm64`), mkosi builds an aarch64 Fedora rootfs through qemu-user-static,
+and `qemu-system-aarch64` runs it under TCG on thing1 (no arm64 hardware
+needed, several times slower). They are dispatched only when listed in the
+watcher's `JOBS`; prerequisites and status are in the same doc, "arm64
+variants".
+
 ### Watchdog (jenkins-watchdog) + failure mail
 
 Jenkins only mails on a FAILED build; a job that stops being scheduled, an

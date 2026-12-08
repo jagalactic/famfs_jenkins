@@ -67,7 +67,11 @@ KERNEL_REPO_BUILD="${KERNEL_REPO_BUILD:-$KERNEL_REPO}"
 JENKINS_URL="${JENKINS_URL:-http://jenkins-server:8080}"
 JENKINS_USER="${JENKINS_USER:-jmg}"
 # Workers to dispatch (space-separated); each gets the same parameters. JOB
-# (singular) is still honoured as a one-job override.
+# (singular) is still honoured as a one-job override. The arm64 variants
+# (famfs_{dbg,rel}_regression_public_arm64: same worker, cross-compiled kernel
+# in a TCG guest, several times slower) are NOT in the default: add them here
+# (Environment=JOBS=... in the .service) once the agent has the arm64
+# prerequisites and a manual build of each has passed.
 JOBS="${JOBS:-${JOB:-famfs_dbg_regression_public famfs_rel_regression_public}}"
 STATE_DIR="${STATE_DIR:-$HOME/.famfs-regression-watch}"
 

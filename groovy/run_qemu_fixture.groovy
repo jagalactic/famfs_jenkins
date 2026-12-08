@@ -38,6 +38,20 @@
 //   unstableOnFail - if true, a non-zero test rc marks the build UNSTABLE
 //                    instead of FAILURE (a missing sentinel still fails);
 //                    useful for max-coverage suites (default false)
+//   guestArch      - guest CPU architecture when it is NOT the agent's, e.g.
+//                    'aarch64': the kernel is cross-compiled (ARCH=<linux arch>
+//                    CROSS_COMPILE=<crossCompile>), run_qemu is told
+//                    rq_guest_arch=<guestArch> (mkosi builds an arm64 rootfs via
+//                    qemu-user-static, qemu-system-aarch64 runs it under TCG),
+//                    and the mkosi package cache is kept per arch. Default: none
+//                    (native). Needs the famfs fork's run_qemu 'arm64' support.
+//   crossCompile   - CROSS_COMPILE prefix for guestArch (default
+//                    '<guestArch>-linux-gnu-', Fedora's gcc-aarch64-linux-gnu)
+//   configMake     - kconfig make target (e.g. 'defconfig') that GENERATES the
+//                    base .config from the kernel tree; configFile (and
+//                    configFragment) are then merged onto it instead of
+//                    configFile being copied in as the complete config. For an
+//                    arch that has no saved run_qemu base config.
 
 def call(Map a) {
     assert a.kernelRepo    : "run_qemu_fixture: kernelRepo required"
@@ -56,6 +70,17 @@ def call(Map a) {
     if (a.guestSrcs) { srcEnv += "guest_srcs='${a.guestSrcs}' " }
     // Extra env prefixed to the run_qemu invocation, e.g. 'cxl_t3_size=8G'.
     String extraEnv = a.runQemuEnv ? "${a.runQemuEnv} " : ''
+    // Cross-architecture guest (guestArch): the kernel make invocations in this
+    // fixture get ARCH= + CROSS_COMPILE=, and run_qemu gets rq_guest_arch= (it
+    // exports the same ARCH/CROSS_COMPILE for its own kernel build, picks the
+    // qemu binary/machine, tells mkosi the architecture and turns KVM off).
+    Map linuxArchOf   = [aarch64: 'arm64', x86_64: 'x86_64', riscv64: 'riscv', ppc64le: 'powerpc', s390x: 's390']
+    String guestArch    = a.guestArch ?: ''
+    String kernelArch   = guestArch ? (linuxArchOf[guestArch] ?: guestArch) : ''
+    String crossCompile = guestArch ? (a.crossCompile ?: "${guestArch}-linux-gnu-") : ''
+    String kmakeEnv     = guestArch ? "ARCH=${kernelArch} CROSS_COMPILE=${crossCompile} " : ''
+    if (guestArch) { extraEnv += "rq_guest_arch=${guestArch} CROSS_COMPILE=${crossCompile} " }
+    String configMake   = a.configMake ?: ''
 
     String kernelDir   = a.kernelDir   ?: "${env.WORKSPACE}/linux-rq"
     // Default to the famfs fork of run_qemu: its 'famfs' branch keeps the build
@@ -99,7 +124,8 @@ def call(Map a) {
     // WAN re-downloads to once per package instead of once per per-executor
     // cache. This is the PACKAGE cache only; the incremental IMAGE cache stays
     // per-executor in the builddir's mkosi.cache.
-    String pkgCache    = a.pkgCache ?: '/home/jenkins/rq-build/pkgcache'
+    // Per guest arch: a foreign-arch rootfs pulls a different set of RPMs.
+    String pkgCache    = a.pkgCache ?: "/home/jenkins/rq-build/pkgcache${guestArch ? '-' + guestArch : ''}"
     // Optional: check out an arbitrary kernel ref (tag/sha/branch) instead of a
     // tracked branch. When set, 'kernel: fetch' does a detached checkout and
     // skips reset-to-origin/<branch>. Back-compat: unset -> kernelBranch path.
@@ -246,45 +272,58 @@ def call(Map a) {
                 chmod -R u+w qbuild || true
                 rm -rf qbuild
             fi
-            tc="\$(gcc -dumpfullversion 2>/dev/null || echo unknown)-\$(ld --version 2>/dev/null | head -1 | tr -d ' ')"
+            tc="\$(${crossCompile}gcc -dumpfullversion 2>/dev/null || echo unknown)-\$(${crossCompile}ld --version 2>/dev/null | head -1 | tr -d ' ')"
             # No stamp yet (tree predates this check) also cleans once: the
             # existing deps may already be stale.
             if [ "\$(cat .rq-toolchain 2>/dev/null || echo none)" != "\$tc" ] && [ -f Makefile ]; then
                 echo "run_qemu_fixture: host toolchain \$(cat .rq-toolchain 2>/dev/null || echo none) -> \$tc; make mrproper"
-                make mrproper >/dev/null
+                ${kmakeEnv}make mrproper >/dev/null
             fi
             echo "\$tc" > .rq-toolchain
         """
-        if (configFragment) {
+        if (configMake) {
+            // No saved base config for this arch: generate the kernel's own
+            // '${configMake}' (for the arch being built), then merge the
+            // run_qemu guest fragment (configFile) and the job's fragment onto
+            // it, and resolve deps.
+            String fragArg = configFragment ? "'${configFragment}'" : ''
+            sh """
+                set -eux
+                cd '${kernelDir}'
+                ${kmakeEnv}make ${configMake}
+                scripts/kconfig/merge_config.sh -m -O . .config '${a.configFile}' ${fragArg}
+                ${kmakeEnv}make olddefconfig
+            """
+        } else if (configFragment) {
             // base (run_qemu-compatible) + fragment (forces the nvdimm/dax/cxl
             // infra on for an arbitrary mainline kernel), then resolve deps.
             sh """
                 set -eux
                 cd '${kernelDir}'
                 scripts/kconfig/merge_config.sh -m -O . '${a.configFile}' '${configFragment}'
-                make olddefconfig
+                ${kmakeEnv}make olddefconfig
             """
-            if (assertConfig) {
-                // Fail as infra (no sentinel -> red) if olddefconfig dropped a
-                // symbol the test infra needs, rather than silently mis-testing.
-                sh """
-                    set -eu
-                    miss=
-                    for s in ${assertConfig}; do
-                        grep -qE "^CONFIG_\${s}=(y|m)" '${kernelDir}/.config' || miss="\$miss \$s"
-                    done
-                    if [ -n "\$miss" ]; then
-                        echo "run_qemu_fixture: CONFIG assertion FAILED - missing/disabled:\$miss" >&2
-                        exit 1
-                    fi
-                    echo "run_qemu_fixture: CONFIG assertion OK"
-                """
-            }
         } else {
             sh """
                 set -eux
                 cp '${a.configFile}' '${kernelDir}/.config'
-                make -C '${kernelDir}' olddefconfig
+                ${kmakeEnv}make -C '${kernelDir}' olddefconfig
+            """
+        }
+        if (assertConfig) {
+            // Fail as infra (no sentinel -> red) if olddefconfig dropped a
+            // symbol the test infra needs, rather than silently mis-testing.
+            sh """
+                set -eu
+                miss=
+                for s in ${assertConfig}; do
+                    grep -qE "^CONFIG_\${s}=(y|m)" '${kernelDir}/.config' || miss="\$miss \$s"
+                done
+                if [ -n "\$miss" ]; then
+                    echo "run_qemu_fixture: CONFIG assertion FAILED - missing/disabled:\$miss" >&2
+                    exit 1
+                fi
+                echo "run_qemu_fixture: CONFIG assertion OK"
             """
         }
     }

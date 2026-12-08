@@ -1,11 +1,20 @@
 // famfs_regression.groovy
 //
-// Shared implementation of the famfs_{dbg,rel}_regression_public workers.
-// Loaded by the thin entrypoints groovy/famfs_dbg_regression_public.groovy and
-// groovy/famfs_rel_regression_public.groovy, which differ only in buildType:
+// Shared implementation of the famfs_{dbg,rel}_regression_public[_arm64]
+// workers. Loaded by the thin entrypoints groovy/famfs_dbg_regression_public.groovy
+// and groovy/famfs_rel_regression_public.groovy (and their _arm64 siblings),
+// which differ only in buildType (and arch):
 //
 //   debug    'make debug'   + run_smoke.sh --fuse           + ctest in debug/
 //   release  'make release' + run_smoke.sh --fuse --release + ctest in release/
+//
+//   arch x86_64  (default) the agent's own arch: KVM guest, saved run_qemu base
+//                config + fragment, as always.
+//   arch arm64   cross-compiled kernel (ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu-),
+//                'make defconfig' + configs/run_qemu_arm64.fragment + the same
+//                famfs fragment, booted by qemu-system-aarch64 ('virt', TCG) with
+//                an arm64 Fedora rootfs from mkosi (qemu-user-static). Same
+//                autorun, same famfs set, several times slower in the guest.
 //
 // Parameterized WORKER: build + boot ONE public kernel under run_qemu (nfit_test
 // devdax), then build + smoke-test (--fuse) + unit-test MULTIPLE famfs versions
@@ -31,12 +40,16 @@
 // Call with the entrypoint already inside node('run_qemu') and this repo
 // checked out in the workspace:
 //   buildType: 'debug' | 'release'
+//   arch:      'x86_64' (default) | 'arm64'
 //   notifyTo:  mail recipient
 
 def call(Map args) {
     String buildType = args.buildType ?: 'debug'
     if (!(buildType in ['debug', 'release'])) { error("famfs_regression: bad buildType '${buildType}'") }
     boolean isRelease = (buildType == 'release')
+    String arch = args.arch ?: 'x86_64'
+    if (!(arch in ['x86_64', 'arm64'])) { error("famfs_regression: bad arch '${arch}'") }
+    boolean isArm64 = (arch == 'arm64')
     String notifyTo  = args.notifyTo
 
     // Parameter defaults, also used directly on a job's very first build
@@ -139,6 +152,7 @@ def call(Map args) {
                 set -eu
                 {
                     echo "kernel: ${pKernelRepo} @ ${pKernelRef}"
+                    echo "arch: ${arch}"
                     echo "famfs_build: ${buildDesc}"
                     echo "famfs_repo: ${pFamfsRepo}"
                     echo "libfuse: ${libfuseRef} \$(git -C '${treesDir}/${famfsRefs[0]}/libfuse' rev-parse HEAD)"
@@ -152,7 +166,7 @@ def call(Map args) {
         // guest_srcs: rsync each famfs tree to /root/famfs-<ref> for the autorun.
         String guestSrcs = famfsRefs.collect { "famfs-${it}=${treesDir}/${it}" }.join(' ')
 
-        fixture.call(
+        Map fx = [
             // ---- kernel under test (arbitrary public ref) ----
             kernelRepo:     pKernelRepo,
             kernelRef:      pKernelRef,
@@ -176,7 +190,31 @@ def call(Map args) {
             kcmdAppend:     "${env.WORKSPACE}/configs/rq-ci-cmdline",
             resultSentinel: 'RQ_FAMFS_RESULT rc=',         // overall (any ref failing -> UNSTABLE)
             unstableOnFail: true
-        )
+        ]
+        if (isArm64) {
+            fx += [
+                // Cross-compiled arm64 kernel in a TCG guest (qemu-system-aarch64
+                // 'virt'); the fixture passes rq_guest_arch=aarch64 to run_qemu.
+                guestArch:      'aarch64',
+                // The cross-arch mode of the famfs run_qemu fork is on its 'arm64'
+                // branch until it is merged into 'famfs' (then drop this line).
+                runQemuBranch:  'arm64',
+                // No saved arm64 base config: the kernel's own defconfig + the
+                // run_qemu guest fragment (root path built in: the guest boots
+                // without an initramfs) + the same famfs fragment as x86.
+                configMake:     'defconfig',
+                configFile:     "${env.WORKSPACE}/configs/run_qemu_arm64.fragment",
+                // ARM64_PMEM is what gives arm64 ARCH_HAS_PMEM_API (nfit/pmem/fs-dax).
+                assertConfig:   fx.assertConfig + ' ARM64_PMEM EFI_STUB VIRTIO_BLK BTRFS_FS',
+                // --nodes 4: 8 vCPUs instead of 4 (TCG has 1 thread/core) for the
+                // in-guest famfs/libfuse/ndctl build; memory = 2G x (4 nodes + 4 mems).
+                runQemuArgs:    fx.runQemuArgs + ' --nodes 4',
+                // TCG: the first rootfs build (dnf under qemu-user) and every
+                // in-guest build/smoke run are several times slower than KVM.
+                timeoutMin:     420
+            ]
+        }
+        fixture.call(fx)
     } catch (err) {
         currentBuild.result = 'FAILURE'                    // make the outcome visible to the finally
         throw err
@@ -249,6 +287,7 @@ def call(Map args) {
         String body = """${env.JOB_NAME} ${r}
 
   kernel: ${pKernelRepo} @ ${pKernelRef}
+  arch:   ${arch}${isArm64 ? ' (qemu-system-aarch64 virt, TCG, cross-compiled kernel)' : ''}
   famfs:  ${pFamfsRepo}
   build:  ${buildDesc}
   per-ref: ${summary}

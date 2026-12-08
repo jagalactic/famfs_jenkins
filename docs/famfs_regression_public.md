@@ -44,7 +44,7 @@ A kernel with no famfs fuse ABI at all (no `fuse_backing_is_dax` /
 scripts/famfs-regression-watch.sh   (thing1, daily timer 04:30)
         | polls upstream, picks the phase, dispatches buildWithParameters
         v
-famfs_dbg_regression_public, famfs_rel_regression_public
+famfs_dbg_regression_public, famfs_rel_regression_public  [+ the _arm64 pair, if in JOBS]
         | (the Jenkins jobs / workers: thin entrypoints over groovy/famfs_regression.groovy)
         | node('run_qemu') on thing1 -> run_qemu_fixture
         v
@@ -99,6 +99,8 @@ parameter to `Release` for `-O3`, or empty to test exactly what the ref's own
 later sets a build type itself, that wins and the parameter becomes a no-op.
 
 Each job has its own workspace, so each keeps its own incremental kernel tree.
+The `_arm64` pair adds `arch: 'arm64'` to the same call; see
+[arm64 variants](#arm64-variants).
 
 ### Worker parameters (`groovy/famfs_regression.groovy`)
 
@@ -163,6 +165,75 @@ Dedup is by set-difference against `~/.famfs-regression-watch/`; the **first run
 baselines the tag lists** (no tag flood) but still dispatches the nightly tip
 build. Idempotent and non-interactive. Reads the Jenkins API token from
 `api-key.md`.
+
+## arm64 variants
+
+`famfs_dbg_regression_public_arm64` and `famfs_rel_regression_public_arm64`
+(`groovy/famfs_{dbg,rel}_regression_public_arm64.groovy`) are the same worker
+with `arch: 'arm64'`: same parameters, famfs set, autorun, per-ref attribution
+and mail rules, but the guest is an **aarch64 VM emulated on thing1** (no arm64
+hardware is involved):
+
+| | x86_64 jobs | arm64 jobs |
+|---|---|---|
+| kernel build | native | cross: `ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu-` (host gcc, ~5 min on thing1) |
+| kernel config | saved `configs/famfs_qemu_ndctl.config` + `configs/famfs_regression.fragment` | `make defconfig` + `configs/run_qemu_arm64.fragment` + the same famfs fragment (`configMake: 'defconfig'`) |
+| rootfs | mkosi Fedora x86_64 | mkosi Fedora **aarch64** (`Architecture=arm64`; package scriptlets run through `qemu-user-static`/binfmt) |
+| initramfs | dracut on the host | **none**: the kernel boots the rootfs directly, so virtio-blk/pci, GPT and btrfs (mkosi's Fedora root fs) are built in; `rootwait` |
+| firmware | edk2 OVMF | edk2 **AAVMF** (`edk2-aarch64`); required: on arm64 ACPI, which nfit needs, comes only from UEFI (`acpi=force`) |
+| qemu | `qemu-system-x86_64` q35, KVM, 8 vCPUs | `qemu-system-aarch64` `virt`, **TCG**, `-cpu max`, 8 vCPUs (`--nodes 4`), 16 GiB |
+| console | `ttyS0` | `ttyAMA0` |
+| pmem/dax | nfit_test | nfit_test; `CONFIG_ARM64_PMEM=y` provides `ARCH_HAS_PMEM_API` (asserted) |
+| timeout | 150 min | 420 min (TCG: the in-guest famfs/libfuse/ndctl build and the smoke run are several times slower) |
+| mkosi package cache | `/home/jenkins/rq-build/pkgcache` | `/home/jenkins/rq-build/pkgcache-aarch64` |
+
+The cross-architecture mode lives in the **famfs fork of run_qemu**
+(`jagalactic/run_qemu`, branch `arm64` on top of `famfs` until it is merged;
+the arm64 jobs pass `runQemuBranch: 'arm64'` and the x86 jobs keep `famfs`
+untouched): `rq_guest_arch=aarch64` in run_qemu's environment
+selects the guest arch (the fixture's `guestArch: 'aarch64'` sets it), and the
+rest follows (see run_qemu's README, "Cross-architecture guest"). The fixture
+also prefixes its own kconfig steps with `ARCH=`/`CROSS_COMPILE=` and keys the
+toolchain stamp on the cross gcc. Everything else in the pipeline is unchanged.
+
+### Prerequisites on thing1 (the `run_qemu` agent)
+
+Nothing is needed on the controller or in the guest image (the arm64 Fedora
+packages come from the Fedora aarch64 repos through mkosi). On thing1:
+
+```sh
+sudo dnf install qemu-system-aarch64 edk2-aarch64 gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu
+```
+
+| package | why |
+|---|---|
+| `qemu-system-aarch64` | the `virt` machine emulator (TCG) |
+| `edk2-aarch64` | `/usr/share/AAVMF/AAVMF_{CODE,VARS}.fd`: UEFI, hence ACPI, for the guest |
+| `gcc-aarch64-linux-gnu`, `binutils-aarch64-linux-gnu` | `aarch64-linux-gnu-{gcc,ld,objcopy,...}` for the cross kernel build (no libc needed) |
+| `qemu-user-static-aarch64` | **already installed** (binfmt `qemu-aarch64` registered): lets mkosi run the aarch64 packages' scriptlets |
+| mkosi >= 25, `systemd-ukify`, `python3-pefile` | **already installed**: cross-arch image build and the aarch64 UKI |
+
+Alternative to the cross gcc: `LLVM=1` (clang + lld + llvm tools, `dnf install
+lld llvm`); run_qemu honours it, but the fixture currently passes
+`CROSS_COMPILE=`, so the gcc route is the one wired up.
+
+### Bringing them up
+
+1. Install the packages above on thing1.
+2. Register the jobs: `JOB=famfs_dbg_regression_public_arm64 JENKINS_USER=jmg
+   scripts/create-job.sh` (and `famfs_rel_...`); `-n` first.
+3. Build each once by hand (plain build = Linus' master x famfs master). The
+   first build also creates the aarch64 rootfs (dnf through qemu-user: slow,
+   20-40 min; cached per executor afterwards) and the cross kernel tree.
+4. Add both to the watcher's `JOBS` (`Environment=JOBS=...` in
+   `systemd/famfs-regression-watch.service`, `daemon-reload`) and uncomment
+   them in `EXPECTED_JOBS` of `scripts/jenkins-watchdog`. From then on every
+   kernel the watcher dispatches (tags, master heartbeat, fuse for-next) also
+   runs on arm64: budget about 1-2 h of TCG per kernel per job, on executors of
+   their own.
+
+`scripts/b4-test-patch.sh` reaches them through `FAMFS_JOBS` (see
+[b4-test-patch.md](b4-test-patch.md)).
 
 ## Scheduling
 

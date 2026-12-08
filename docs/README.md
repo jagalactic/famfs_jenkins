@@ -29,7 +29,10 @@ All jobs run on the node **`thing1`**, label **`run_qemu`**:
   xattr, which breaks mkosi — see the agent's local-disk workspace).
 - Inbound JNLP agent (`jenkins-agent.service`), `jenkins` user, **4 executors**.
 - In the `kvm` group + passwordless `sudo`. Toolchain: OpenJDK 21, mkosi 25.x,
-  qemu/KVM, dracut, argbash, OVMF, zstd.
+  qemu/KVM, dracut, argbash, OVMF, zstd. For the `*_arm64` jobs additionally
+  `qemu-system-aarch64`, `edk2-aarch64`, `gcc-aarch64-linux-gnu` +
+  `binutils-aarch64-linux-gnu`, `qemu-user-static-aarch64` (see
+  [famfs_regression_public.md](famfs_regression_public.md), "arm64 variants").
 - Source mirrors live at `/home/jenkins/git/{linux.git, famfs.git}`.
 
 ## Shared fixture: `run_qemu_fixture.groovy`

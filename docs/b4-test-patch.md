@@ -52,6 +52,10 @@ ndctl_regression_public   k:b4/<name> [pending:OK v85:OK]
   patch run is easy to spot in the build list.
 - **Apply failure** (exit 3) prints the conflicting hunks and leaves nothing
   published. Fix the base (`-b`) or pick the series' prerequisite first.
+- **Jobs.** `-j famfs` dispatches the jobs in `FAMFS_JOBS` (default
+  `famfs_dbg_regression_public`); e.g. `FAMFS_JOBS="famfs_dbg_regression_public
+  famfs_dbg_regression_public_arm64" scripts/b4-test-patch.sh -j famfs <msgid>`
+  also runs the patch on the arm64 guest.
 - **Baseline** (`-B`) also dispatches each selected job at the unpatched base
   as `b4/<name>-base`, so a failure can be attributed to the patch rather than
   to the day's master. The nightly `master` run is usually baseline enough.
