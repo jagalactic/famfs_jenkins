@@ -185,7 +185,7 @@ hardware is involved):
 | console | `ttyS0` | `ttyAMA0` |
 | pmem/dax | nfit_test | nfit_test; `CONFIG_ARM64_PMEM=y` provides `ARCH_HAS_PMEM_API` (asserted) |
 | timeout | 150 min | 420 min (TCG: the in-guest famfs/libfuse/ndctl build and the smoke run are several times slower) |
-| mkosi package cache | `/home/jenkins/rq-build/pkgcache` | `/home/jenkins/rq-build/pkgcache-aarch64` |
+| mkosi package cache | `/home/jenkins/rq-build/pkgcache` (shared) | `/home/jenkins/rq-build/pkgcache-aarch64-<job>` (per job: two mkosi runs filling one cold cache raced on the first try) |
 
 The cross-architecture mode lives in the **famfs fork of run_qemu**
 (`jagalactic/run_qemu`, branch `arm64` on top of `famfs` until it is merged;

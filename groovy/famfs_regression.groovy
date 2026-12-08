@@ -211,7 +211,13 @@ def call(Map args) {
                 runQemuArgs:    fx.runQemuArgs + ' --nodes 4',
                 // TCG: the first rootfs build (dnf under qemu-user) and every
                 // in-guest build/smoke run are several times slower than KVM.
-                timeoutMin:     420
+                timeoutMin:     420,
+                // Per JOB, not per arch: the dbg and rel jobs are dispatched
+                // together, and two mkosi runs filling one cold cache raced
+                // (rel #1 read kbd-misc while dbg was still writing it:
+                // "Signature verification failed ... Problem occurred when
+                // opening the package"). A few hundred MB of RPMs per job.
+                pkgCache:       "/home/jenkins/rq-build/pkgcache-aarch64-${env.JOB_NAME}"
             ]
         }
         fixture.call(fx)
