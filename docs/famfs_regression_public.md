@@ -219,16 +219,25 @@ lld llvm`); run_qemu honours it, but the fixture currently passes
 
 ### Status (2026-12-08)
 
-Steps 1-3 below are done on thing1: both jobs are registered and ran end to
-end (`#5` of each, ~21 min: cross kernel build, aarch64 rootfs, EDK II boot
-with ACPI, nfit_test devdax `/dev/dax1.0`, fuse ABI `extmap` detected). Their
-verdict is `k:master [master:BUILDFAIL]` (UNSTABLE), and it is a real famfs
-finding, not infrastructure: **famfs master does not build on aarch64** -
-`src/fcc-x86_64.c` is the only libfcc implementation and `#error`s on a
-non-x86 target (CMakeLists.txt carries a commented-out `fcc_arm64.c`). Until
-famfs grows an arm64 libfcc, every arm64 run will report BUILDFAIL (quiet
-`[tip]` mail on master/for-next). Step 4 (nightly dispatch) is deliberately
-not done yet; it is a one-line change when wanted.
+Steps 1-3 below are done on thing1 and **both jobs pass**: `#7` of each is
+`k:master [master:OK]` (SUCCESS) on Linus' master x famfs master, in 75 min
+(debug) and 78 min (release) of TCG: cross kernel build, aarch64 rootfs, EDK II
+boot with ACPI, nfit_test devdax `/dev/dax1.0`, fuse ABI `extmap`, then the
+native famfs build, the full `run_smoke.sh --fuse` suite (prepare through
+test_fio, every test green, stripe_test alone 5-8 min) and ctest. Step 4
+(nightly dispatch) is deliberately not done yet; it is a one-line change when
+wanted.
+
+The first end-to-end runs (`#5`, `#6`) were UNSTABLE with
+`[master:BUILDFAIL]`, a real famfs finding each time: famfs did not build on
+aarch64. `src/fcc-x86_64.c` was the only libfcc implementation and `#error`ed
+on a non-x86 target, and `famfs_misc.c` sized a buffer with `PAGE_SIZE`,
+which glibc only defines on x86. Fixed in famfs (`src/fcc-arm64.c`, dc cvap /
+cvac / civac + dsb sy, picked by `CMAKE_SYSTEM_PROCESSOR`; a 4096-byte
+buffer) on the thing1 mirror's master. Tip for the next port: a clang
+`--target=aarch64-linux-gnu --sysroot=<mounted root.img.raw>` `-fsyntax-only`
+replay of the x86 `compile_commands.json` finds compile errors in seconds
+instead of one 21-min guest round trip each.
 
 Things learned on the way, now handled in the run_qemu `arm64` branch and the
 worker: Fedora has no aarch64 `fio-engine-dev-dax`/`fio-engine-libpmem` (pmdk
